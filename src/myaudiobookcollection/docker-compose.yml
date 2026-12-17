@@ -1,0 +1,86 @@
+version: "3.8"
+
+services:
+  __APP_ID__:
+    # My Audiobook Collection: self-hosted audiobook library manager
+    # (Genre / Author / (Series) / Book), packaged unmodified from
+    # the official starf0x/my-audiobook-collection Docker Hub image,
+    # version-pinned to the v2.15.150 tag for amd64 and arm64
+    # (verified from the Docker Hub tag API 2026-12-18; manifest
+    # digest sha256:a66c38e68b23, amd64 119,844,500 B,
+    # arm64 122,430,888 B), not latest. MIT licensed (see
+    # upstream-LICENSE.txt) and the My Audiobook Collection name is
+    # a trademark of its owner (see the .lang, disclosed in all
+    # 26 languages).
+    # One container, one published port: only the web UI (8523
+    # inside the container) is published, at <NAS>:19532.
+    # No external database is used: the SQLite database and cover
+    # images live in /data (see below).
+    image: starf0x/my-audiobook-collection:v2.15.150
+    container_name: __APP_ID__
+    restart: unless-stopped
+    # /data holds the SQLite database, cover images and the daily
+    # database backup copy. /audiobooks is the library folder:
+    # copy audiobook files into it with the NAS file manager, then
+    # add /audiobooks as a library folder in Settings and scan.
+    # /import is the optional import folder for new audiobooks.
+    # All three live under the TOS app data folder, so uninstall
+    # with data deletion removes everything and nothing is left
+    # outside the app data folder.
+    volumes:
+      - /Volume1/DockerAppData/__APP_ID__/data:/data
+      - /Volume1/DockerAppData/__APP_ID__/audiobooks:/audiobooks
+      - /Volume1/DockerAppData/__APP_ID__/import:/import
+    # Web UI only (8523 inside the container) at <NAS>:19532.
+    # On first visit the app asks you to create the administrator
+    # (a name and a password of at least eight characters, stored
+    # hashed in the database); there are no default credentials.
+    # Traffic is plain unencrypted HTTP, so use it only on a
+    # trusted LAN and never expose it to the internet (see the
+    # .lang, disclosed in all 26 languages). This is the only
+    # published port.
+    ports:
+      - "19532:8523"
+    environment:
+      - TZ=${TZ:-Asia/Shanghai}
+      - no_proxy=127.0.0.1,localhost
+      - PUID=1000
+      - PGID=1000
+      - UMASK=022
+      - ALLOW_ROOT=0
+      - USAGE_OPTOUT=1
+    # user: "1000:1000" is DELIBERATE (V1 remediation). The image
+    # supports PUID/PGID and refuses to keep running as root when
+    # they are not usable (ALLOW_ROOT=0 is the default and is set
+    # explicitly here). The explicit numeric user makes non-root
+    # execution certain. The app needs no root-only operation:
+    # port 8523 is unprivileged, and all writes go to the three
+    # volumes above. No privileged mode, host networking or device
+    # access is needed. This non-root user is disclosed in the
+    # .lang in all 26 languages and in the submission Remarks.
+    # No ADMIN_USER / ADMIN_PASSWORD are set on purpose: the
+    # administrator is created on first visit in the app (see
+    # above), so no password is baked into the package.
+    # No GOOGLE_API_KEY is set on purpose: Google Books lookups
+    # are optional and stay unavailable until the owner adds a
+    # key (see the .lang and the api_disclosure). No MA_TOKEN or
+    # Home Assistant token is set: those integrations stay off
+    # unless the owner configures them.
+    user: "1000:1000"
+    # NO custom entrypoint (deliberate). The image's own
+    # entrypoint applies PUID/PGID and starts the app itself.
+    # Healthcheck: restates the image's own HEALTHCHECK
+    # (Dockerfile). GET /api/admin answers even before an
+    # administrator is made, so the probe works on first start.
+    # node is the image's own runtime, so no extra tool is needed.
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:8523/api/admin', { signal: AbortSignal.timeout(4000) }).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+x-app-meta:
+  web:
+    port: 19532
+    protocol: http
